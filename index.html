@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rain Barrel Balance</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf3f5;color:#18333c;font:1rem/1.55 system-ui}main{max-width:58rem;margin:auto;padding:clamp(.75rem,4vw,2.5rem)}h1{font-size:clamp(2rem,6vw,3.5rem);letter-spacing:-.05em;line-height:1.1;margin:.3em 0}section{background:white;padding:1rem;margin-top:1rem;border:1px solid #c8dce1;border-radius:1rem}.inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.75rem}label{font-weight:650}input{width:100%;padding:.35rem;font:inherit;margin-top:.2rem}button{margin-top:.75rem;font:inherit;background:#0b605b;color:white;border:0;border-radius:.3rem;padding:.45rem .8rem}table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}th,td{padding:.33rem;border-bottom:1px solid #dce6e9}th:first-child,td:first-child{text-align:left}.scroll{overflow-x:auto}.error{color:#9f2727}.summary{font-weight:700}
+</style>
+<main>
+<h1>Rain Barrel Balance</h1>
+<p>Compare how two barrel sizes handle the same rain and daily non-drinking water demand.</p>
+<section>
+<form id="inputs">
+<label for="rain">Daily rain in mm, comma-separated</label>
+<input id="rain" value="12,0,0,6,0" required>
+<div class="inputs">
+<label>Roof area (m²)<input id="area" type="number" min="0" step="any" value="20" required></label>
+<label>Collection (%)<input id="rate" type="number" min="0" max="100" step="any" value="80" required></label>
+<label>Demand (L/day)<input id="demand" type="number" min="0" step="any" value="45" required></label>
+<label>Barrel A (L)<input id="capA" type="number" min="0" step="any" value="100" required></label>
+<label>Barrel B (L)<input id="capB" type="number" min="0" step="any" value="180" required></label>
+</div>
+<button>Compare barrels</button>
+<p class="error" id="error" role="alert" hidden></p>
+</form>
+</section>
+<section id="results" aria-live="polite">
+<p class="summary" id="summary"></p>
+<div class="scroll" tabindex="0" aria-label="Daily comparison table">
+<table><thead><tr><th>Day</th><th>Rain (mm)</th><th>A spill (L)</th><th>A unmet (L)</th><th>A left (L)</th><th>B spill (L)</th><th>B unmet (L)</th><th>B left (L)</th></tr></thead><tbody id="rows"></tbody></table>
+</div>
+</section>
+<p>Both barrels start empty. Each day, rain arrives first, overflow leaves, then demand is served. If rain and withdrawals are spread through the day, actual overflow may differ.</p>
+</main>
+<script src="balance.js"></script>
+<script>
+const el = id => document.getElementById(id);
+const numeric = id => el(id).valueAsNumber;
+const display = x => Number(x.toFixed(2)).toLocaleString('en-US', {maximumFractionDigits:2});
+function render() {
+  try {
+    const parts = el('rain').value.split(',').map(part => part.trim());
+    if (parts.length > 90 || parts.some(part => !/^(?:\d+\.?\d*|\.\d+)$/.test(part))) {
+      throw new Error('Enter 1–90 comma-separated nonnegative daily rainfall values.');
+    }
+    const rain = parts.map(Number);
+    const common = {rain, area:numeric('area'), efficiency:numeric('rate')/100, demand:numeric('demand')};
+    const a = waterBalance({...common, capacity:numeric('capA')});
+    const b = waterBalance({...common, capacity:numeric('capB')});
+    const sum = (records,key) => records.reduce((total,row) => total + row[key],0);
+    el('summary').textContent = `A: ${display(sum(a,'unmet'))} L unmet · ${display(sum(a,'overflow'))} L spilled. B: ${display(sum(b,'unmet'))} L unmet · ${display(sum(b,'overflow'))} L spilled.`;
+    el('rows').replaceChildren(...rain.map((mm,i) => {
+      const tr = document.createElement('tr');
+      const cells = [i+1, mm, ...[a[i], b[i]].flatMap(row => [row.overflow,row.unmet,row.stored])];
+      cells.forEach(value => {const td = tr.insertCell(); td.textContent = display(value);});
+      return tr;
+    }));
+    el('results').hidden = false;
+    el('error').hidden = true;
+  } catch (error) {
+    el('results').hidden = true;
+    el('error').textContent = error.message;
+    el('error').hidden = false;
+  }
+}
+el('inputs').addEventListener('submit', event => {event.preventDefault();render();});
+render();
+</script>
