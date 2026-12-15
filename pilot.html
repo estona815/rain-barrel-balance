@@ -15,8 +15,14 @@ small{display:block;color:#496368}h2{font-size:21px;margin:0 0 8px}
 .row{padding:10px 0;border-top:1px solid #dae6e4}
 .bad{color:#963a0b;font-weight:650}
 strong{display:block;font-size:24px}p{margin:10px 0}
+#result{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.audit{border-left:3px solid #19716b;padding:5px 12px;margin:8px 0;background:#eef7f3}
+.audit.warn{border-color:#983407;background:#fff3e8}
+.audit summary{cursor:pointer;font-weight:650}
+.audit p{font-size:15px}
+.audit summary:focus-visible{outline:3px solid #ad470a;outline-offset:2px}
 </style>
-<a href="./index.html">← Rain Barrel Balance</a>
+<a href="./exact.html">← Rain Barrel Balance</a>
 <h1>Did the water run short on the right day?</h1>
 <p>A five-day total can hide a missed watering day. Compare the model with a daily log from one barrel, starting empty. Rain enters before watering. The model always delivers as much as it can.</p>
 <section>
@@ -34,44 +40,67 @@ strong{display:block;font-size:24px}p{margin:10px 0}
 </section>
 <section id="result" aria-live="polite"></section>
 <details open><summary>What the comparison tells you</summary>
-<p>Shortfall is requested water minus delivered water. A missed day means only the log shows a shortfall. A false alarm means only the model does. Mean absolute error averages the daily absolute differences in shortfall, so opposite errors cannot cancel.</p>
+<p>Open a day’s supply check. It uses yesterday’s logged closing volume, even if the model stored a different amount. It assumes rain arrives before watering, no extra water enters and the barrel spills only above capacity. A shortfall can reflect limited supply, less water delivered than available, or both.</p>
+<p>A warning means the row does not fit those assumptions. Check the entries and the timing of rain and withdrawals. It does not identify the cause. Totals above include all entered days. The supply check uses exact decimal inputs, not measured precision.</p>
+<p>Shortfall is requested water minus delivered water. A missed day means only the log shows a shortfall. A false alarm means only the model does. Mean absolute error is rounded to 11 decimal places. It averages the daily absolute differences in shortfall, so opposite errors cannot cancel.</p>
 <p>The model uses its own previous storage and the logged rain and demand. The balance gap is logged closing storage plus delivery and spill, minus logged opening storage and modeled capture. Check nonzero gaps for measurement error, losses or differences in collection. A zero gap does not prove that the model matches watering practice.</p>
 <small>The example deliberately rations water on day 2. It is fictional and shows no measured savings. Built with OpenAI Codex.</small></details>
-<script src="./balance.js"></script>
+
 <script>
 const el=id=>document.getElementById(id), result=el('result');
+// Each entered decimal is a multiple of 0.001. Capture has at most
+// 11 fractional places after multiplying three such values and dividing by 100.
+const litre=100000000000n;
+const min=(a,b)=>a<b?a:b;
 function number(s,max=100000){
- if(!/^(?:\d+\.?\d{0,3}|\.\d{1,3})$/.test(s.trim())||+s>max)
+ const raw=s.trim();
+ if(!/^(?:\d+\.?\d{0,3}|\.\d{1,3})$/.test(raw)||+raw>max)
   throw Error('Use numbers from 0 to '+max+' with up to three decimal places.');
- return +s;
+ const [whole,part='']=raw.split('.');
+ return BigInt(whole||'0')*1000n+BigInt(part.padEnd(3,'0'));
 }
-const fmt=n=>Math.abs(n)<1e-9?'0':Math.abs(n)<.005?n.toExponential(1):String(+n.toFixed(2));
+const volume=n=>n*(litre/1000n);
+const fmt=n=>(n<0n?'-':'')+((n<0n?-n:n)/litre).toString()+('.'+String((n<0n?-n:n)%litre).padStart(11,'0')).replace(/0+$/,'').replace(/\.$/,'');
+function audit(opening,captured,cap,demand,delivered,spill,gap,modeledStart){
+ const available=opening+captured, kept=min(available,cap);
+ const expectedSpill=available-kept;
+ const limited=demand-min(kept,demand), other=demand-delivered-limited;
+ const issue=gap!==0n||spill!==expectedSpill||other<0n;
+ const title=issue?'Check this log entry':limited&&other?'Two parts to this shortfall':other?'Water remained available':limited?'Supply fell short':'Demand covered';
+ const describe=issue?'Expected spill '+fmt(expectedSpill)+' L, logged '+fmt(spill)+' L. Check the balance and rain-first timing before interpreting this day.':
+  'Unmet due to limited supply: '+fmt(limited)+' L. Additional unmet demand despite available water: '+fmt(other)+' L.';
+ return '<details class="audit'+(issue?' warn':'')+'"'+(issue||other>0n||opening!==modeledStart?' open':'')+'><summary>'+title+'</summary><p>Opening storage · log '+fmt(opening)+' L / model '+fmt(modeledStart)+' L</p><p>Logged start + capture = '+fmt(available)+' L. After overflow, '+fmt(kept)+' L available for '+fmt(demand)+' L requested. Logged delivery: '+fmt(delivered)+' L.</p><p>'+describe+'</p></details>';
+}
 function render(example=false){
  el('source').textContent=example?'Synthetic example · deliberate day 2 rationing':'Edited input · source unverified';
  try{
-  const area=number(el('area').value,10000), efficiency=number(el('rate').value,100)/100,capacity=number(el('tank').value);
+  const area=number(el('area').value,10000), rate=number(el('rate').value,100),capacity=volume(number(el('tank').value));
   const lines=el('log').value.trim().split(/\r?\n/);
   if(!lines[0]||lines.length>366)throw Error('Enter 1–366 consecutive days.');
-  let initial=0,opening=0,forecast=0,logged=0,error=0,miss=0,alarm=0;
+  let initial=0n,opening=0n,forecast=0n,logged=0n,error=0n,miss=0,alarm=0;
   const html=lines.map((line,i)=>{
    const day=i+1;
    try{
     const parts=line.includes(',')?line.split(','):line.includes('\t')?line.split('\t'):line.trim().split(/ +/);
     if(parts.length!==5)throw Error('Expected five columns.');
-    const [mm,demand,delivered,spill,close]=parts.map(v=>number(v));
+    const [mm,demand,delivered,spill,close]=parts.map((v,i)=>i?volume(number(v)):number(v));
     if(delivered>demand||close>capacity)throw Error('Delivery exceeds demand or storage exceeds capacity.');
-    const [p]=waterBalance({rain:[mm],area,efficiency,capacity,demand,initial});
+    const captured=mm*area*rate;
+    const storedBeforeUse=min(initial+captured,capacity);
+    const supplied=min(storedBeforeUse,demand);
+    const p={captured,stored:storedBeforeUse-supplied,unmet:demand-supplied};
     const actual=demand-delivered, gap=close+delivered+spill-opening-p.captured;
+    const detail=audit(opening,captured,capacity,demand,delivered,spill,gap,initial);
     initial=p.stored;opening=close;
-    forecast+=p.unmet;logged+=actual;error+=Math.abs(actual-p.unmet);
-    const short=actual>1e-9,pred=p.unmet>1e-9;
+    forecast+=p.unmet;logged+=actual;error+=actual>p.unmet?actual-p.unmet:p.unmet-actual;
+    const short=actual>0n,pred=p.unmet>0n;
     if(short&&!pred)miss++;
     if(!short&&pred)alarm++;
     const status=short===pred?(short?'Both short':'Both met demand'):short?'Missed day':'False alarm';
-    return '<div class="row">Day '+day+' · <span class="'+(short===pred?'':'bad')+'">'+status+'</span><br>Shortfall in litres · model '+fmt(p.unmet)+' / log '+fmt(actual)+'<small>Balance gap '+fmt(gap)+' L</small></div>';
+    return '<div class="row">Day '+day+' · <span class="'+(short===pred?'':'bad')+'">'+status+'</span><br>Shortfall in litres · model '+fmt(p.unmet)+' / log '+fmt(actual)+'<small>Balance gap '+fmt(gap)+' L</small>'+detail+'</div>';
    }catch(e){throw Error('Day '+day+' · '+e.message)}
   }).join('');
-  result.innerHTML='<h2>'+(example?'Synthetic example':'Entered log')+' · '+lines.length+' day(s)</h2><div class="grid"><div>Model shortfall<strong>'+fmt(forecast)+' L</strong></div><div>Log shortfall<strong>'+fmt(logged)+' L</strong></div><div>Mean absolute error<strong>'+fmt(error/lines.length)+' L/day</strong></div></div><p>Missed days · '+miss+' &nbsp; False alarms · '+alarm+'</p>'+html;
+  result.innerHTML='<h2>'+(example?'Synthetic example':'Entered log')+' · '+lines.length+' day(s)</h2><div class="grid"><div>Model shortfall<strong>'+fmt(forecast)+' L</strong></div><div>Log shortfall<strong>'+fmt(logged)+' L</strong></div><div>Mean absolute error<strong>'+fmt((error+BigInt(Math.floor(lines.length/2)))/BigInt(lines.length))+' L/day</strong></div></div><p>Missed days · '+miss+' &nbsp; False alarms · '+alarm+'</p>'+html;
  }catch(e){result.textContent=e.message}
 }
 function reset(){
