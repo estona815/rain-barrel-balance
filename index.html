@@ -5,6 +5,14 @@
 <title>Rain Barrel Balance</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#edf3f5;color:#18333c;font:1rem/1.55 system-ui}main{max-width:58rem;margin:auto;padding:clamp(.75rem,4vw,2.5rem)}h1{font-size:clamp(2rem,6vw,3.5rem);letter-spacing:-.05em;line-height:1.1;margin:.3em 0}section{background:white;padding:1rem;margin-top:1rem;border:1px solid #c8dce1;border-radius:1rem}.inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.75rem}label{font-weight:650}input{width:100%;padding:.35rem;font:inherit;margin-top:.2rem}button{margin-top:.75rem;font:inherit;background:#0b605b;color:white;border:0;border-radius:.3rem;padding:.45rem .8rem}table{width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}th,td{padding:.33rem;border-bottom:1px solid #dce6e9}th:first-child,td:first-child{text-align:left}.scroll{overflow-x:auto}.error{color:#9f2727}.summary{font-weight:700}
+
+#bound{border-left:5px solid #087269;padding:14px 18px;background:#edf8f4;color:#143f3d;margin:18px 0}
+#bound h2{font-size:1.3rem;margin:0;line-height:1.25}
+#bound p{margin:7px 0 0}
+.runs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 16px}
+.runs button{background:white;border:1px solid #096c67;color:#07544f;padding:8px 12px;margin:0;font-size:.94rem;min-height:44px}
+.runs button:hover{background:#dbf2ec}
+button:focus-visible{outline:3px solid #99481b;outline-offset:3px}
 </style>
 <main>
 <h1>Rain Barrel Balance</h1>
@@ -13,6 +21,7 @@
 <form id="inputs">
 <label for="rain">Daily rain in mm, comma-separated</label>
 <input id="rain" value="12,0,0,6,0" required>
+<div class="runs"><button type="button" id="early">18 mm · Rain first</button><button type="button" id="late">18 mm · Rain later</button></div>
 <div class="inputs">
 <label>Roof area (m²)<input id="area" type="number" min="0" step="any" value="20" required></label>
 <label>Collection (%)<input id="rate" type="number" min="0" max="100" step="any" value="80" required></label>
@@ -26,12 +35,14 @@
 </section>
 <section id="results" aria-live="polite">
 <p class="summary" id="summary"></p>
+<div id="bound"><h2 id="limit"></h2><p id="why"></p></div>
 <div class="scroll" tabindex="0" aria-label="Daily comparison table">
 <table><thead><tr><th>Day</th><th>Rain (mm)</th><th>A spill (L)</th><th>A unmet (L)</th><th>A left (L)</th><th>B spill (L)</th><th>B unmet (L)</th><th>B left (L)</th></tr></thead><tbody id="rows"></tbody></table>
 </div>
 </section>
 <p>Both barrels start empty. Each day, rain arrives first, overflow leaves, then demand is served. If rain and withdrawals are spread through the day, actual overflow may differ.</p>
 </main>
+<script src="threshold.js"></script>
 <script src="balance.js"></script>
 <script>
 const el = id => document.getElementById(id);
@@ -59,6 +70,23 @@ function render() {
       cells.forEach(value => {const td = tr.insertCell(); td.textContent = display(value);});
       return tr;
     }));
+    const result=minimumLitres(parts,el('area').value,el('rate').value,el('demand').value);
+    let title,explain;
+    if(result.kind==='late'){
+      title='A bigger empty barrel cannot cover every day';
+      explain='By day '+result.day+', total captured rain is below total demand even with no spill. Later rain cannot supply an earlier day.';
+    }else if(result.kind==='precision'){
+      title='Capacity threshold unavailable';
+      explain='Use plain decimals up to one billion with at most six decimal places. The comparison above is rounded.';
+    }else if(!result.litres){
+      title='No storage required';
+      explain='Daily demand is zero.';
+    }else{
+      title=result.litres.toLocaleString('en-US')+' L minimum for this sequence';
+      explain='Day '+result.day+' sets the limit. This is the smallest whole-litre barrel that meets every day’s demand, starting empty. One litre less falls short. Table values are rounded.';
+    }
+    el('limit').textContent=title;
+    el('why').textContent=explain;
     el('results').hidden = false;
     el('error').hidden = true;
   } catch (error) {
@@ -66,6 +94,9 @@ function render() {
     el('error').textContent = error.message;
     el('error').hidden = false;
   }
+}
+for(const [id,rain] of [['early','12,0,0,6,0'],['late','0,12,0,6,0']]){
+  el(id).onclick=()=>{el('rain').value=rain;el('inputs').requestSubmit();};
 }
 el('inputs').addEventListener('submit', event => {event.preventDefault();render();});
 render();
