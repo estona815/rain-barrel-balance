@@ -47,7 +47,11 @@ function render() {
     const common = {rain, area:numeric('area'), efficiency:numeric('rate')/100, demand:numeric('demand')};
     const a = waterBalance({...common, capacity:numeric('capA')});
     const b = waterBalance({...common, capacity:numeric('capB')});
-    const sum = (records,key) => records.reduce((total,row) => total + row[key],0);
+    const sum = (records, key) => {
+      const total = records.reduce((accumulator, row) => accumulator + row[key], 0);
+      if (!Number.isFinite(total)) throw new RangeError('Combined values are too large to display.');
+      return total;
+    };
     el('summary').textContent = `A: ${display(sum(a,'unmet'))} L unmet · ${display(sum(a,'overflow'))} L spilled. B: ${display(sum(b,'unmet'))} L unmet · ${display(sum(b,'overflow'))} L spilled.`;
     el('rows').replaceChildren(...rain.map((mm,i) => {
       const tr = document.createElement('tr');

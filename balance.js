@@ -8,9 +8,10 @@ function waterBalance({ rain, area, efficiency, capacity, demand, initial = 0 })
     const captured = mm * area * efficiency;
     const available = stored + captured;
     if (!Number.isFinite(available)) throw new RangeError('Values are too large to model.');
-    const overflow = Math.max(0, available - capacity);
-    const supplied = Math.min(demand, available - overflow);
-    stored = available - overflow - supplied;
+    const retained = Math.min(available, capacity);
+    const overflow = available - retained;
+    const supplied = Math.min(demand, retained);
+    stored = retained - supplied;
     return { captured, overflow, supplied, unmet: demand - supplied, stored };
   });
 }
