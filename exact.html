@@ -19,6 +19,9 @@ button:focus-visible{outline:3px solid #99481b;outline-offset:3px}
 button{cursor:pointer}
 td{white-space:nowrap}
 #summary{overflow-wrap:anywhere}
+details{background:#eef6fa;padding:1rem;margin-bottom:1rem;border-radius:.6rem}
+summary{cursor:pointer;color:#134966;font-weight:700}
+#observed{border-left:4px solid #225c87;padding-left:1rem;overflow-wrap:anywhere}
 </style>
 <main>
 <h1>Rain Barrel Balance</h1>
@@ -28,6 +31,12 @@ td{white-space:nowrap}
 <label for="rain">Daily rain in mm, comma-separated</label>
 <input id="rain" value="12,0,0,6,0" required>
 <div class="runs"><button type="button" id="early">18 mm · Rain first</button><button type="button" id="late">18 mm · Rain later</button></div>
+<details id="park">
+<summary>Try observed rain · Central Park, New York</summary>
+<p>June 10–14, 2025 · 16 mm in five days. Can the garden get through the first four days? Each button resets both barrels to 100 and 180 L, demand to 45 L/day and collection to 80%.</p>
+<div class="runs"><button type="button" id="small">Load 20 m² roof</button><button type="button" id="large">Load 23 m² roof</button></div>
+<small>Only precipitation was observed. The garden and roof are hypothetical. This short example cannot predict seasonal performance.</small>
+</details>
 <div class="inputs">
 <label>Roof area (m²)<input id="area" type="number" min="0" step="any" value="20" required></label>
 <label>Collection (%)<input id="rate" type="number" min="0" max="100" step="any" value="80" required></label>
@@ -44,12 +53,17 @@ td{white-space:nowrap}
 <section id="results" aria-live="polite">
 <p class="summary" id="summary"></p>
 <div id="bound"><h2 id="limit"></h2><p id="why"></p></div>
+<div id="observed" hidden>
+<strong>June 10–14, 2025 · Central Park</strong>
+<p id="contrast"></p>
+<small>Observed precipitation only · <a href="https://www.ncei.noaa.gov/pub/data/ghcn/daily/all/USW00094728.dly">NOAA NCEI GHCN-Daily, USW00094728</a> · <a href="https://www.ncei.noaa.gov/pub/data/ghcn/daily/readme.txt">PRCP in tenths of a millimetre</a>. June record, days 10–14, divided by ten. All water volumes are simulated.</small>
+</div>
 <div class="scroll" tabindex="0" aria-label="Daily comparison table">
 <table><thead><tr><th>Day</th><th>Rain (mm)</th><th>A spill (L)</th><th>A unmet (L)</th><th>A left (L)</th><th>B spill (L)</th><th>B unmet (L)</th><th>B left (L)</th></tr></thead><tbody id="rows"></tbody></table>
 </div>
 </section>
 <p>Both barrels start empty. Each day, rain arrives first, overflow leaves, then demand is served. If rain and withdrawals are spread through the day, actual overflow may differ.</p>
-<small>Offline edition · Synthetic examples · Developed with OpenAI Codex. <a href="pilot.html">Check a watering log</a> in the full download.</small>
+<small>Offline edition · Synthetic examples and NOAA precipitation · Developed with OpenAI Codex. <a href="pilot.html">Check a watering log</a> in the full download.</small>
 </main>
 <script>
 const el=id=>document.getElementById(id);
@@ -111,13 +125,29 @@ function render(){
     const whole=(peak+unit-1n)/unit;
     el('limit').textContent=late>=0?'A bigger empty barrel cannot cover every day':!use?'No storage required':whole.toLocaleString('en-US')+' L minimum for this sequence';
     el('why').textContent=late>=0?'By day '+(late+1)+', cumulative demand exceeds capture. Later rain cannot supply an earlier day.':!use?'Daily demand is zero.':'Day '+day+' sets the limit. The exact requirement is '+display(peak)+' L. The heading rounds up to a whole litre.';
+    const matches=rain.length===5 && rain.every((n,i)=>n===parkRain[i]);
+    el('observed').hidden=!matches;
+    if(matches){
+      const first=capture[0], target=4n*use;
+      el('contrast').textContent='By June 13, the roof has captured '+display(first)+' L before overflow against '+display(target)+' L requested. '+
+        (first<target?'Even with unlimited storage, '+display(target-first)+' L is missing before the next rain.':
+        'For those four days, a barrel holding '+display(target)+' L can cover demand. Check the last day separately below.');
+    }
     el('results').hidden=false;
   }catch(e){
     el('error').textContent=e.message;
     el('error').hidden=false;
   }
 }
+const parkSeries='10.2,0,0,0,5.8';
+const parkRain=parkSeries.split(',').map(parse);
 const form=el('inputs');
+for(const [id,size] of [['small',20],['large',23]]){
+  el(id).onclick=()=>{
+    form.reset();el('rain').value=parkSeries;el('area').value=size;form.requestSubmit();
+    el('results').scrollIntoView({block:'start'});
+  };
+}
 form.oninput=invalidate;
 form.addEventListener('invalid',invalidate,true);
 form.onsubmit=e=>{e.preventDefault();render()};
